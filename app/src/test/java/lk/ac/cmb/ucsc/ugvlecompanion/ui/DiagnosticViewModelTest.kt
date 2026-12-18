@@ -1,0 +1,137 @@
+package lk.ac.cmb.ucsc.ugvlecompanion.ui
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import lk.ac.cmb.ucsc.ugvlecompanion.data.model.CourseSummary
+import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticErrorCategory
+import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticStageState
+import lk.ac.cmb.ucsc.ugvlecompanion.data.model.MoodleFunctionInfo
+import lk.ac.cmb.ucsc.ugvlecompanion.data.model.SiteInfo
+import lk.ac.cmb.ucsc.ugvlecompanion.data.network.MoodleApiClient
+import lk.ac.cmb.ucsc.ugvlecompanion.data.network.NetworkCallResult
+import lk.ac.cmb.ucsc.ugvlecompanion.data.network.NetworkMonitor
+import lk.ac.cmb.ucsc.ugvlecompanion.data.repository.MoodleDiagnosticRepository
+import lk.ac.cmb.ucsc.ugvlecompanion.security.TokenStorage
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DiagnosticViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    private class FakeTokenStorage : TokenStorage {
+        private var stored: String? = null
+        override fun saveToken(token: String) {
+            stored = token
+        }
+
+        override fun getToken(): String? = stored
+        override fun hasToken(): Boolean = !stored.isNullOrBlank()
+        override fun clear() {
+            stored = null
+        }
+    }
+
+    private class FakeApiClient : MoodleApiClient {
+        var failWithAuthError = false
+
+        override suspend fun authenticate(username: String, password: String): NetworkCallResult<String> {
+            return if (failWithAuthError) {
+                NetworkCallResult.Failure(
+                    category = DiagnosticErrorCategory.INVALID_CREDENTIALS,
+                    userMessage = "Invalid username or password",
+                    httpStatusCode = 200,
+                    moodleErrorCode = "invalidlogin"
+                )
+            } else {
+                NetworkCallResult.Success("tok_vm_123", 200)
+            }
+        }
+
+        override suspend fun getSiteInfo(token: String): NetworkCallResult<SiteInfo> {
+            return NetworkCallResult.Success(
+                SiteInfo(
+                    siteName = "UGVLE",
+                    username = "2021cs001",
+                    fullName = "Test Student",
+                    userId = 77L,
+                    moodleRelease = "4.1",
+                    moodleVersion = "20221128",
+                    siteUrl = "https://ugvle.ucsc.cmb.ac.lk",
+                    userCanManageOwnFiles = true,
+                    availableFunctions = listOf(
+                        MoodleFunctionInfo("core_webservice_get_site_info"),
+                        MoodleFunctionInfo("core_enrol_get_users_courses")
+                    )
+                ),
+                200
+            )
+        }
+
+        override suspend fun getUsersCourses(
+            token: String,
+            userId: Long,
+            functionListedInSiteInfo: Boolean?
+        ): NetworkCallResult<List<CourseSummary>> {
+            return NetworkCallResult.Success(
+                listOf(CourseSummary(1L, "SCS1001", "Intro to CS", null, true, null, null, "topics")),
+                200
+            )
+        }
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `connectToUgvle clears password field immediately and populates diagnostic report`() = runTest {
+        val storage = FakeTokenStorage()
+        val repo = MoodleDiagnosticRepository(FakeApiClient(), storage, object : NetworkMonitor {
+            override fun isNetworkAvailable() = true
+        })
+        val vm = DiagnosticViewModel(repo)
+
+        vm.onUsernameChanged("2021cs001")
+        vm.onPasswordChanged("mySecretPass!")
+        vm.onTogglePasswordVisibility()
+        assertTrue(vm.uiState.value.isPasswordVisible)
+
+        vm.connectToUgvle()
+        // Password cleared and visibility reset right on submission
+        assertEquals("", vm.uiState.value.password)
+        assertFalse(vm.uiState.value.isPasswordVisible)
+
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isLoading)
+        assertEquals("", state.password)
+        assertEquals(DiagnosticStageState.SUCCESS, state.report.coursesState)
+        assertEquals(1, state.report.courses.size)
+        assertTrue(storage.hasToken())
+
+        vm.logout()
+        assertFalse(storage.hasToken())
+        assertNull(storage.getToken())
+        assertEquals("", vm.uiState.value.username)
+        assertFalse(vm.uiState.value.report.hasStoredToken)
+    }
+}
