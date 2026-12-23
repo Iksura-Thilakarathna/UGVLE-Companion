@@ -1,9 +1,13 @@
 package lk.ac.cmb.ucsc.ugvlecompanion.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,42 +17,66 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.CourseSummary
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticErrorCategory
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticReport
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticStageState
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.MoodleEndpoints
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.SiteInfo
+import lk.ac.cmb.ucsc.ugvlecompanion.ui.theme.UcscCardBorder
+import lk.ac.cmb.ucsc.ugvlecompanion.ui.theme.UcscVerifiedGreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,26 +89,108 @@ fun DiagnosticScreen(
     onRetryClick: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
+    val clipboardManager = LocalClipboardManager.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var showEndpointsDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
+    fun copyBaseUrl() {
+        clipboardManager.setText(AnnotatedString(MoodleEndpoints.BASE_URL))
+        scope.launch {
+            snackbarHostState.showSnackbar("Copied ${MoodleEndpoints.BASE_URL}")
+        }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = { showEndpointsDialog = true }) {
+                        Icon(
+                            imageVector = DiagnosticIcons.Menu,
+                            contentDescription = "Endpoints and Security Info",
+                            tint = Color.White
+                        )
+                    }
+                },
                 title = {
-                    Column {
-                        Text(
-                            text = "UGVLE Companion",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        UcscCrestEmblem()
+                        Column {
+                            Text(
+                                text = "UGVLE Companion",
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Moodle API Integration Diagnostic",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showSettingsDialog = true }) {
+                        Icon(
+                            imageVector = DiagnosticIcons.Settings,
+                            contentDescription = "Diagnostic Configuration",
+                            tint = Color.White
                         )
-                        Text(
-                            text = "Moodle API Integration Diagnostic",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                        )
+                    }
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                imageVector = DiagnosticIcons.MoreVert,
+                                contentDescription = "More options",
+                                tint = Color.White
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Copy UGVLE URL") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    copyBaseUrl()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Retry REST Check") },
+                                enabled = !uiState.isLoading,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onRetryClick()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Clear Token & Logout") },
+                                enabled = !uiState.isLoading,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onLogoutClick()
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary
+                    titleContentColor = Color.White
                 )
             )
         }
@@ -91,10 +201,10 @@ fun DiagnosticScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            EndpointInfoCard()
+            EndpointInfoCard(onCopyUrlClick = ::copyBaseUrl)
 
             CredentialsCard(
                 uiState = uiState,
@@ -125,36 +235,175 @@ fun DiagnosticScreen(
             CoursesCard(report = uiState.report)
         }
     }
+
+    if (showEndpointsDialog) {
+        InfoDialog(
+            title = "Moodle Diagnostic Endpoints",
+            onDismiss = { showEndpointsDialog = false },
+            lines = listOf(
+                "Base URL: ${MoodleEndpoints.BASE_URL}",
+                "Auth Token POST: ${MoodleEndpoints.TOKEN_URL}",
+                "REST Server POST: ${MoodleEndpoints.REST_URL}",
+                "Mobile Service: ${MoodleEndpoints.MOBILE_SERVICE}",
+                "Tested Functions: ${MoodleEndpoints.FN_GET_SITE_INFO}, ${MoodleEndpoints.FN_GET_USERS_COURSES}"
+            )
+        )
+    }
+
+    if (showSettingsDialog) {
+        InfoDialog(
+            title = "Security & Diagnostic Policy",
+            onDismiss = { showSettingsDialog = false },
+            lines = listOf(
+                "Transport: HTTPS-only (cleartext traffic blocked)",
+                "Credential Handling: Sent via POST body only; password never stored or logged",
+                "Token Storage: Android Keystore AES-256-GCM",
+                "Active Token Stored: ${if (uiState.report.hasStoredToken) "Yes" else "No"}"
+            )
+        )
+    }
 }
 
 @Composable
-private fun EndpointInfoCard() {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = "Official UGVLE Moodle Instance",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = MoodleEndpoints.BASE_URL,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = "HTTPS-only POST • Service: ${MoodleEndpoints.MOBILE_SERVICE} • Android Keystore token storage",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+private fun InfoDialog(
+    title: String,
+    lines: List<String>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = title, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                lines.forEach { line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
         }
+    )
+}
+
+@Composable
+private fun SectionCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, UcscCardBorder)
+    ) {
+        content()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EndpointInfoCard(onCopyUrlClick: () -> Unit) {
+    SectionCard {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = DiagnosticIcons.VerifiedBadge,
+                    contentDescription = null,
+                    tint = UcscVerifiedGreen,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Official UCSC Moodle Instance",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = UcscVerifiedGreen,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = MoodleEndpoints.BASE_URL,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(
+                    onClick = onCopyUrlClick,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = DiagnosticIcons.ContentCopy,
+                        contentDescription = "Copy UGVLE URL",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MetaChip(icon = DiagnosticIcons.Lock, text = "HTTPS-only POST")
+                Text(
+                    text = "•",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                MetaChip(
+                    icon = DiagnosticIcons.Settings,
+                    text = "Service: ${MoodleEndpoints.MOBILE_SERVICE}"
+                )
+                Text(
+                    text = "•",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                MetaChip(
+                    icon = DiagnosticIcons.KeystoreCard,
+                    text = "Keystore Token Storage"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetaChip(icon: ImageVector, text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -168,26 +417,50 @@ private fun CredentialsCard(
     onRetryClick: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
+    val fieldShape = RoundedCornerShape(12.dp)
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+    )
+
+    SectionCard {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Student Sign-In",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = DiagnosticIcons.SchoolUser,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Student Sign-In",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
 
             OutlinedTextField(
                 value = uiState.username,
                 onValueChange = onUsernameChange,
-                label = { Text("UGVLE Username") },
+                placeholder = { Text("UGVLE Username") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = DiagnosticIcons.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
                 singleLine = true,
                 enabled = !uiState.isLoading,
+                shape = fieldShape,
+                colors = fieldColors,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Text,
                     imeAction = ImeAction.Next
@@ -198,9 +471,19 @@ private fun CredentialsCard(
             OutlinedTextField(
                 value = uiState.password,
                 onValueChange = onPasswordChange,
-                label = { Text("UGVLE Password") },
+                placeholder = { Text("UGVLE Password") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = DiagnosticIcons.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
                 singleLine = true,
                 enabled = !uiState.isLoading,
+                shape = fieldShape,
+                colors = fieldColors,
                 visualTransformation = if (uiState.isPasswordVisible) {
                     VisualTransformation.None
                 } else {
@@ -209,9 +492,25 @@ private fun CredentialsCard(
                 trailingIcon = {
                     TextButton(
                         onClick = onTogglePasswordVisibility,
-                        enabled = !uiState.isLoading
+                        enabled = !uiState.isLoading,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text(if (uiState.isPasswordVisible) "Hide" else "Show")
+                        Icon(
+                            imageVector = if (uiState.isPasswordVisible) {
+                                DiagnosticIcons.VisibilityOff
+                            } else {
+                                DiagnosticIcons.Visibility
+                            },
+                            contentDescription = if (uiState.isPasswordVisible) "Hide password" else "Show password",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (uiState.isPasswordVisible) "Hide" else "Show",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 },
                 keyboardOptions = KeyboardOptions(
@@ -233,18 +532,31 @@ private fun CredentialsCard(
             Button(
                 onClick = onConnectClick,
                 enabled = !uiState.isLoading,
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(26.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
                 if (uiState.isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Running Diagnostic…")
+                    Text("Running Diagnostic…", fontWeight = FontWeight.SemiBold)
                 } else {
-                    Text("Connect to UGVLE")
+                    Icon(
+                        imageVector = DiagnosticIcons.LoginArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Connect to UGVLE", fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -255,42 +567,76 @@ private fun CredentialsCard(
                 OutlinedButton(
                     onClick = onRetryClick,
                     enabled = !uiState.isLoading,
-                    modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
                 ) {
-                    Text("Retry")
+                    Icon(
+                        imageVector = DiagnosticIcons.Refresh,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Retry", color = MaterialTheme.colorScheme.onSurface)
                 }
+
+                val logoutEnabled = !uiState.isLoading && (
+                    uiState.report.hasStoredToken ||
+                        uiState.report.siteInfo != null ||
+                        uiState.username.isNotEmpty() ||
+                        uiState.password.isNotEmpty()
+                    )
+
                 OutlinedButton(
                     onClick = onLogoutClick,
-                    enabled = !uiState.isLoading && (
-                        uiState.report.hasStoredToken ||
-                            uiState.report.siteInfo != null ||
-                            uiState.username.isNotEmpty() ||
-                            uiState.password.isNotEmpty()
-                        ),
-                    modifier = Modifier.weight(1f)
+                    enabled = logoutEnabled,
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
                 ) {
+                    Icon(
+                        imageVector = DiagnosticIcons.LogoutArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("Logout")
                 }
             }
 
-            Text(
-                text = "Passwords are never saved or logged, and the password field clears automatically after each authentication attempt.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = DiagnosticIcons.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(14.dp)
+                )
+                Text(
+                    text = "Passwords are never saved or logged. The password field clears automatically after each authentication attempt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun StatusOverviewCard(report: DiagnosticReport, isLoading: Boolean) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
+    SectionCard {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -303,106 +649,207 @@ private fun StatusOverviewCard(report: DiagnosticReport, isLoading: Boolean) {
                     fontWeight = FontWeight.SemiBold
                 )
                 if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    StatusPillBadge(
+                        text = "Testing",
+                        bgColor = Color(0xFFD9E9F8),
+                        dotColor = Color(0xFF1F4E79),
+                        textColor = Color(0xFF0B2A47)
+                    )
+                } else {
+                    StatusPillBadge(
+                        text = "Status",
+                        bgColor = Color(0xFFEEF1F5),
+                        dotColor = Color(0xFF6B7280),
+                        textColor = Color(0xFF444B54)
+                    )
                 }
             }
 
-            StatusLine(
+            StatusRow(
+                icon = if (report.authState == DiagnosticStageState.SUCCESS) {
+                    DiagnosticIcons.Person
+                } else {
+                    DiagnosticIcons.PersonOff
+                },
                 label = "Authentication",
-                state = report.authState,
-                message = report.authStatusMessage
+                message = report.authStatusMessage,
+                state = report.authState
             )
-            StatusLine(
+            HorizontalDivider(color = Color(0xFFECEEF2))
+
+            StatusRow(
+                icon = DiagnosticIcons.Cloud,
                 label = "REST API",
-                state = report.restApiState,
-                message = report.restApiStatusMessage
+                message = report.restApiStatusMessage,
+                state = report.restApiState
             )
-            StatusLine(
+            HorizontalDivider(color = Color(0xFFECEEF2))
+
+            StatusRow(
+                icon = DiagnosticIcons.BookOpen,
                 label = "Enrolled Courses",
-                state = report.coursesState,
-                message = report.coursesStatusMessage
+                message = report.coursesStatusMessage,
+                state = report.coursesState
             )
-            Text(
-                text = "Encrypted token stored: ${if (report.hasStoredToken) "Yes (Android Keystore)" else "No"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            HorizontalDivider(color = Color(0xFFECEEF2))
+
+            TokenStoredRow(hasStoredToken = report.hasStoredToken)
         }
     }
 }
 
 @Composable
-private fun StatusLine(
+private fun StatusRow(
+    icon: ImageVector,
     label: String,
-    state: DiagnosticStageState,
-    message: String
+    message: String,
+    state: DiagnosticStageState
 ) {
-    val (bgColor, textColor, badgeText) = when (state) {
-        DiagnosticStageState.IDLE -> Triple(
+    val (bgColor, dotColor, textColor, badgeText) = when (state) {
+        DiagnosticStageState.IDLE -> Quad(
             Color(0xFFEEF1F5),
+            Color(0xFF8C95A3),
             Color(0xFF444B54),
             "IDLE"
         )
-        DiagnosticStageState.IN_PROGRESS -> Triple(
+        DiagnosticStageState.IN_PROGRESS -> Quad(
             Color(0xFFD9E9F8),
+            Color(0xFF1F4E79),
             Color(0xFF0B2A47),
             "TESTING"
         )
-        DiagnosticStageState.SUCCESS -> Triple(
+        DiagnosticStageState.SUCCESS -> Quad(
             Color(0xFFDDF3E4),
+            Color(0xFF1B7A43),
             Color(0xFF14532D),
             "OK"
         )
-        DiagnosticStageState.FAILED -> Triple(
+        DiagnosticStageState.FAILED -> Quad(
             Color(0xFFFCE8E6),
+            Color(0xFFB3261E),
             Color(0xFF8C1D18),
             "FAILED"
         )
-        DiagnosticStageState.SKIPPED -> Triple(
+        DiagnosticStageState.SKIPPED -> Quad(
             Color(0xFFFFF4DB),
+            Color(0xFFB45309),
             Color(0xFF6B4E00),
             "SKIPPED"
         )
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
             )
-            Surface(
-                color = bgColor,
-                shape = RoundedCornerShape(6.dp)
-            ) {
-                Text(
-                    text = badgeText,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = textColor,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
+        StatusPillBadge(
+            text = badgeText,
+            bgColor = bgColor,
+            dotColor = dotColor,
+            textColor = textColor
         )
     }
 }
 
 @Composable
-private fun DiagnosticReportCard(report: DiagnosticReport) {
-    Card(
+private fun TokenStoredRow(hasStoredToken: Boolean) {
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Icon(
+            imageVector = DiagnosticIcons.Lock,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Encrypted Token Stored",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (hasStoredToken) "Stored in Android Keystore" else "No token stored",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (hasStoredToken) {
+            StatusPillBadge(
+                text = "YES",
+                bgColor = Color(0xFFDDF3E4),
+                dotColor = Color(0xFF1B7A43),
+                textColor = Color(0xFF14532D)
+            )
+        } else {
+            StatusPillBadge(
+                text = "NO",
+                bgColor = Color(0xFFEEF1F5),
+                dotColor = Color(0xFF8C95A3),
+                textColor = Color(0xFF444B54)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusPillBadge(
+    text: String,
+    bgColor: Color,
+    dotColor: Color,
+    textColor: Color
+) {
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = textColor,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticReportCard(report: DiagnosticReport) {
+    SectionCard(containerColor = MaterialTheme.colorScheme.errorContainer) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -466,10 +913,7 @@ private fun SiteInformationCard(
     siteInfoFnAvailable: Boolean?,
     coursesFnAvailable: Boolean?
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
+    SectionCard {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -511,52 +955,70 @@ private fun SiteInformationCard(
 
 @Composable
 private fun CoursesCard(report: DiagnosticReport) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
+    SectionCard {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Enrolled Courses (${report.courses.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = DiagnosticIcons.BooksShelf,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Enrolled Courses (${report.courses.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (report.courses.isEmpty() && report.coursesState != DiagnosticStageState.IN_PROGRESS) {
+                        val emptyText = if (report.coursesState == DiagnosticStageState.SUCCESS) {
+                            "The REST API responded successfully, and the authenticated account has 0 enrolled courses."
+                        } else {
+                            "No course data retrieved yet. Connect to UGVLE to verify live course access."
+                        }
+                        Text(
+                            text = emptyText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             when {
                 report.coursesState == DiagnosticStageState.IN_PROGRESS -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 12.dp),
+                            .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp))
                     }
                 }
-                report.coursesState == DiagnosticStageState.SUCCESS && report.courses.isEmpty() -> {
-                    Text(
-                        text = "The REST API responded successfully, and the authenticated account has 0 enrolled courses.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 report.courses.isNotEmpty() -> {
+                    HorizontalDivider(color = Color(0xFFECEEF2))
                     report.courses.forEachIndexed { index, course ->
                         if (index > 0) {
-                            HorizontalDivider()
+                            HorizontalDivider(color = Color(0xFFECEEF2))
                         }
                         CourseRow(course = course)
                     }
-                }
-                else -> {
-                    Text(
-                        text = "No course data retrieved yet. Connect to UGVLE to verify live course access.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
@@ -619,6 +1081,8 @@ private fun KeyValueRow(label: String, value: String) {
         )
     }
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 private fun formatAvailability(available: Boolean?): String = when (available) {
     true -> "Available"
