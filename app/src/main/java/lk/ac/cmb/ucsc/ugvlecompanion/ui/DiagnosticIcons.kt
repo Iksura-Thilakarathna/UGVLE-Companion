@@ -176,6 +176,17 @@ object DiagnosticIcons {
         }
     }
 
+    val Fingerprint: ImageVector by lazy {
+        icon("Fingerprint") {
+            strokePath("M12,11 V14.5 C12,16.5 11.3,18.3 10,19.8")
+            strokePath("M15.2,13 C15.2,16.2 14.2,18.7 12.6,20.5")
+            strokePath("M8.8,12 C8.8,9.8 10.2,8.4 12,8.4 C13.8,8.4 15.2,9.8 15.2,12")
+            strokePath("M5.8,13.5 C5.4,8.9 8.1,5.4 12,5.4 C15.9,5.4 18.6,8.9 18.2,14 C18,16.2 17.3,18.2 16.2,19.7")
+            strokePath("M7.5,17.2 C8.2,15.8 8.7,14 8.8,12")
+            strokePath("M5.2,5.8 C7.1,4 9.5,3 12,3 C14.5,3 16.9,4 18.8,5.8")
+        }
+    }
+
     private fun icon(
         name: String,
         block: ImageVector.Builder.() -> Unit

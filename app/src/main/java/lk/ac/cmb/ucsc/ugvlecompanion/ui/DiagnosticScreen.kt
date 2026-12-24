@@ -42,6 +42,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -75,6 +77,7 @@ import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticReport
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticStageState
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.MoodleEndpoints
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.SiteInfo
+import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricAvailability
 import lk.ac.cmb.ucsc.ugvlecompanion.ui.theme.UcscCardBorder
 import lk.ac.cmb.ucsc.ugvlecompanion.ui.theme.UcscVerifiedGreen
 
@@ -87,7 +90,9 @@ fun DiagnosticScreen(
     onTogglePasswordVisibility: () -> Unit,
     onConnectClick: () -> Unit,
     onRetryClick: () -> Unit,
-    onLogoutClick: () -> Unit
+    onLogoutClick: () -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit = {},
+    onBiometricVerifyClick: () -> Unit = {}
 ) {
     val clipboardManager = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -213,10 +218,12 @@ fun DiagnosticScreen(
                 onTogglePasswordVisibility = onTogglePasswordVisibility,
                 onConnectClick = onConnectClick,
                 onRetryClick = onRetryClick,
-                onLogoutClick = onLogoutClick
+                onLogoutClick = onLogoutClick,
+                onToggleBiometricLock = onToggleBiometricLock,
+                onBiometricVerifyClick = onBiometricVerifyClick
             )
 
-            StatusOverviewCard(report = uiState.report, isLoading = uiState.isLoading)
+            StatusOverviewCard(uiState = uiState)
 
             if (uiState.report.errorCategory != DiagnosticErrorCategory.NONE ||
                 uiState.report.eLearningCentreChecklist.isNotEmpty()
@@ -258,7 +265,9 @@ fun DiagnosticScreen(
                 "Transport: HTTPS-only (cleartext traffic blocked)",
                 "Credential Handling: Sent via POST body only; password never stored or logged",
                 "Token Storage: Android Keystore AES-256-GCM",
-                "Active Token Stored: ${if (uiState.report.hasStoredToken) "Yes" else "No"}"
+                "Active Token Stored: ${if (uiState.report.hasStoredToken) "Yes" else "No"}",
+                "Biometric Hardware: ${uiState.biometricAvailability.summary}",
+                "Biometric Session Lock: ${if (uiState.isBiometricLockEnabled) "Enabled" else "Disabled"}"
             )
         )
     }
@@ -415,7 +424,9 @@ private fun CredentialsCard(
     onTogglePasswordVisibility: () -> Unit,
     onConnectClick: () -> Unit,
     onRetryClick: () -> Unit,
-    onLogoutClick: () -> Unit
+    onLogoutClick: () -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit,
+    onBiometricVerifyClick: () -> Unit
 ) {
     val fieldShape = RoundedCornerShape(12.dp)
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -609,6 +620,12 @@ private fun CredentialsCard(
                 }
             }
 
+            BiometricSecuritySection(
+                uiState = uiState,
+                onToggleBiometricLock = onToggleBiometricLock,
+                onBiometricVerifyClick = onBiometricVerifyClick
+            )
+
             Row(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -632,7 +649,106 @@ private fun CredentialsCard(
 }
 
 @Composable
-private fun StatusOverviewCard(report: DiagnosticReport, isLoading: Boolean) {
+private fun BiometricSecuritySection(
+    uiState: DiagnosticUiState,
+    onToggleBiometricLock: (Boolean) -> Unit,
+    onBiometricVerifyClick: () -> Unit
+) {
+    val isLockedWithToken = uiState.report.hasStoredToken && !uiState.isSessionUnlocked
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HorizontalDivider(color = Color(0xFFECEEF2))
+
+        if (isLockedWithToken) {
+            OutlinedButton(
+                onClick = onBiometricVerifyClick,
+                enabled = !uiState.isLoading,
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Icon(
+                    imageVector = DiagnosticIcons.Fingerprint,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Unlock Session with Fingerprint / Biometrics",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = DiagnosticIcons.Fingerprint,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Fingerprint / Biometric Lock",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = uiState.biometricStatusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = uiState.isBiometricLockEnabled,
+                onCheckedChange = onToggleBiometricLock,
+                enabled = !uiState.isLoading,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary
+                )
+            )
+        }
+
+        if (!isLockedWithToken && uiState.biometricAvailability == BiometricAvailability.AVAILABLE) {
+            OutlinedButton(
+                onClick = onBiometricVerifyClick,
+                enabled = !uiState.isLoading,
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+            ) {
+                Icon(
+                    imageVector = DiagnosticIcons.Fingerprint,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Verify Fingerprint / Biometrics",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusOverviewCard(uiState: DiagnosticUiState) {
+    val report = uiState.report
+    val isLoading = uiState.isLoading
     SectionCard {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -694,6 +810,9 @@ private fun StatusOverviewCard(report: DiagnosticReport, isLoading: Boolean) {
             HorizontalDivider(color = Color(0xFFECEEF2))
 
             TokenStoredRow(hasStoredToken = report.hasStoredToken)
+            HorizontalDivider(color = Color(0xFFECEEF2))
+
+            BiometricStatusRow(uiState = uiState)
         }
     }
 }
@@ -812,6 +931,68 @@ private fun TokenStoredRow(hasStoredToken: Boolean) {
                 textColor = Color(0xFF444B54)
             )
         }
+    }
+}
+
+@Composable
+private fun BiometricStatusRow(uiState: DiagnosticUiState) {
+    val (bgColor, dotColor, textColor, badgeText) = when {
+        uiState.report.hasStoredToken && uiState.isBiometricLockEnabled && !uiState.isSessionUnlocked -> Quad(
+            Color(0xFFFFF4DB),
+            Color(0xFFB45309),
+            Color(0xFF6B4E00),
+            "LOCKED"
+        )
+        uiState.isBiometricLockEnabled -> Quad(
+            Color(0xFFDDF3E4),
+            Color(0xFF1B7A43),
+            Color(0xFF14532D),
+            "ACTIVE"
+        )
+        uiState.biometricAvailability == BiometricAvailability.AVAILABLE -> Quad(
+            Color(0xFFD9E9F8),
+            Color(0xFF1F4E79),
+            Color(0xFF0B2A47),
+            "READY"
+        )
+        else -> Quad(
+            Color(0xFFEEF1F5),
+            Color(0xFF8C95A3),
+            Color(0xFF444B54),
+            "N/A"
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = DiagnosticIcons.Fingerprint,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Biometric Protection",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = uiState.biometricStatusMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        StatusPillBadge(
+            text = badgeText,
+            bgColor = bgColor,
+            dotColor = dotColor,
+            textColor = textColor
+        )
     }
 }
 

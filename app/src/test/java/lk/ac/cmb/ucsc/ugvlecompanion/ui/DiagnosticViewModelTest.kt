@@ -1,7 +1,10 @@
 package lk.ac.cmb.ucsc.ugvlecompanion.ui
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -16,6 +19,8 @@ import lk.ac.cmb.ucsc.ugvlecompanion.data.network.MoodleApiClient
 import lk.ac.cmb.ucsc.ugvlecompanion.data.network.NetworkCallResult
 import lk.ac.cmb.ucsc.ugvlecompanion.data.network.NetworkMonitor
 import lk.ac.cmb.ucsc.ugvlecompanion.data.repository.MoodleDiagnosticRepository
+import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricAvailability
+import lk.ac.cmb.ucsc.ugvlecompanion.security.InMemoryBiometricPreferences
 import lk.ac.cmb.ucsc.ugvlecompanion.security.TokenStorage
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -133,5 +138,73 @@ class DiagnosticViewModelTest {
         assertNull(storage.getToken())
         assertEquals("", vm.uiState.value.username)
         assertFalse(vm.uiState.value.report.hasStoredToken)
+    }
+
+    @Test
+    fun `stored token with biometric lock enabled requires unlock before retry runs REST calls`() = runTest {
+        val storage = FakeTokenStorage().apply { saveToken("saved_tok") }
+        val prefs = InMemoryBiometricPreferences(initialEnabled = true)
+        val repo = MoodleDiagnosticRepository(FakeApiClient(), storage, object : NetworkMonitor {
+            override fun isNetworkAvailable() = true
+        })
+        val vm = DiagnosticViewModel(
+            repository = repo,
+            biometricPreferences = prefs,
+            initialBiometricAvailability = BiometricAvailability.AVAILABLE
+        )
+
+        assertFalse(vm.uiState.value.isSessionUnlocked)
+        assertTrue(vm.uiState.value.isBiometricLockEnabled)
+
+        var emittedRequest: BiometricPromptRequest? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            emittedRequest = vm.biometricPromptEvents.first()
+        }
+
+        vm.retryDiagnostic()
+        advanceUntilIdle()
+        job.join()
+
+        assertEquals(BiometricPromptRequest.UNLOCK_SESSION, emittedRequest)
+        assertFalse(vm.uiState.value.isSessionUnlocked)
+        assertNull(vm.uiState.value.report.siteInfo)
+
+        vm.onBiometricPromptResult(BiometricPromptRequest.UNLOCK_SESSION, succeeded = true)
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.isSessionUnlocked)
+        assertEquals(DiagnosticStageState.SUCCESS, vm.uiState.value.report.coursesState)
+        assertEquals(1, vm.uiState.value.report.courses.size)
+    }
+
+    @Test
+    fun `enabling biometric lock requires biometric verification before persisting preference`() = runTest {
+        val storage = FakeTokenStorage()
+        val prefs = InMemoryBiometricPreferences(initialEnabled = false)
+        val repo = MoodleDiagnosticRepository(FakeApiClient(), storage, object : NetworkMonitor {
+            override fun isNetworkAvailable() = true
+        })
+        val vm = DiagnosticViewModel(
+            repository = repo,
+            biometricPreferences = prefs,
+            initialBiometricAvailability = BiometricAvailability.AVAILABLE
+        )
+
+        var emittedRequest: BiometricPromptRequest? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            emittedRequest = vm.biometricPromptEvents.first()
+        }
+
+        vm.onToggleBiometricLock(true)
+        advanceUntilIdle()
+        job.join()
+
+        assertEquals(BiometricPromptRequest.ENABLE_LOCK, emittedRequest)
+        assertFalse(prefs.isBiometricLockEnabled())
+        assertFalse(vm.uiState.value.isBiometricLockEnabled)
+
+        vm.onBiometricPromptResult(BiometricPromptRequest.ENABLE_LOCK, succeeded = true)
+        assertTrue(prefs.isBiometricLockEnabled())
+        assertTrue(vm.uiState.value.isBiometricLockEnabled)
     }
 }
