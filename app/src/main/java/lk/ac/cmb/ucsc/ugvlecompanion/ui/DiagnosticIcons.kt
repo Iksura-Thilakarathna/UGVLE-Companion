@@ -187,6 +187,21 @@ object DiagnosticIcons {
         }
     }
 
+    val Notifications: ImageVector by lazy {
+        icon("Notifications") {
+            strokePath("M18,8 A6,6 0 0,0 6,8 C6,15 3,17 3,17 H21 C21,17 18,15 18,8 Z")
+            strokePath("M13.7,20 A2,2 0 0,1 10.3,20")
+        }
+    }
+
+    val VolumeUp: ImageVector by lazy {
+        icon("VolumeUp") {
+            strokePath("M11,5 L6,9 H2 V15 H6 L11,19 V5 Z")
+            strokePath("M15.5,8.5 A5,5 0 0,1 15.5,15.5")
+            strokePath("M18.5,5.5 A9,9 0 0,1 18.5,18.5")
+        }
+    }
+
     private fun icon(
         name: String,
         block: ImageVector.Builder.() -> Unit
