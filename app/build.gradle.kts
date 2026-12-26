@@ -42,9 +42,17 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        localeFilters += listOf("en")
+    }
+
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "DebugProbesKt.bin"
+            )
         }
     }
 }
@@ -61,6 +69,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.0")
     implementation("androidx.activity:activity-compose:1.9.0")
+    implementation("androidx.fragment:fragment:1.6.2")
     implementation("androidx.biometric:biometric:1.1.0")
 
     implementation(platform("androidx.compose:compose-bom:2024.05.00"))
