@@ -19,6 +19,8 @@ import lk.ac.cmb.ucsc.ugvlecompanion.data.network.MoodleApiClient
 import lk.ac.cmb.ucsc.ugvlecompanion.data.network.NetworkCallResult
 import lk.ac.cmb.ucsc.ugvlecompanion.data.network.NetworkMonitor
 import lk.ac.cmb.ucsc.ugvlecompanion.data.repository.MoodleDiagnosticRepository
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.InMemoryNotificationPreferences
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationSoundOption
 import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricAvailability
 import lk.ac.cmb.ucsc.ugvlecompanion.security.InMemoryBiometricPreferences
 import lk.ac.cmb.ucsc.ugvlecompanion.security.TokenStorage
@@ -206,5 +208,50 @@ class DiagnosticViewModelTest {
         vm.onBiometricPromptResult(BiometricPromptRequest.ENABLE_LOCK, succeeded = true)
         assertTrue(prefs.isBiometricLockEnabled())
         assertTrue(vm.uiState.value.isBiometricLockEnabled)
+    }
+
+    @Test
+    fun `selecting notification sound persists preference and emits preview and alert events`() = runTest {
+        val storage = FakeTokenStorage()
+        val notifPrefs = InMemoryNotificationPreferences()
+        val repo = MoodleDiagnosticRepository(FakeApiClient(), storage, object : NetworkMonitor {
+            override fun isNetworkAvailable() = true
+        })
+        val vm = DiagnosticViewModel(
+            repository = repo,
+            notificationPreferences = notifPrefs
+        )
+
+        var previewEvent: NotificationEvent? = null
+        val previewJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            previewEvent = vm.notificationEvents.first()
+        }
+        vm.onSelectNotificationSound(NotificationSoundOption.CRISP_ALERT)
+        advanceUntilIdle()
+        previewJob.join()
+
+        assertEquals(NotificationSoundOption.CRISP_ALERT, notifPrefs.getSelectedSound())
+        assertEquals(NotificationSoundOption.CRISP_ALERT, vm.uiState.value.selectedNotificationSound)
+        assertEquals(
+            NotificationEvent.PreviewSound(NotificationSoundOption.CRISP_ALERT),
+            previewEvent
+        )
+
+        var dispatchEvent: NotificationEvent? = null
+        val dispatchJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            dispatchEvent = vm.notificationEvents.first()
+        }
+        vm.onSendTestNotification()
+        advanceUntilIdle()
+        dispatchJob.join()
+
+        assertTrue(dispatchEvent is NotificationEvent.DispatchNotification)
+        val dispatched = dispatchEvent as NotificationEvent.DispatchNotification
+        assertEquals(NotificationSoundOption.CRISP_ALERT, dispatched.option)
+        assertTrue(dispatched.isManualTest)
+
+        // Each sound option has a distinct channelId so Android 8+ updates sounds cleanly
+        val distinctChannelIds = NotificationSoundOption.entries.map { it.channelId }.toSet()
+        assertEquals(NotificationSoundOption.entries.size, distinctChannelIds.size)
     }
 }

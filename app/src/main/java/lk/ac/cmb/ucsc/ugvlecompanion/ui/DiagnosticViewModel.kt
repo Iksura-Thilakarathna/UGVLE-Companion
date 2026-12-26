@@ -14,6 +14,9 @@ import kotlinx.coroutines.launch
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticReport
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticStageState
 import lk.ac.cmb.ucsc.ugvlecompanion.data.repository.MoodleDiagnosticRepository
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.InMemoryNotificationPreferences
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationPreferences
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationSoundOption
 import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricAvailability
 import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricPreferences
 import lk.ac.cmb.ucsc.ugvlecompanion.security.InMemoryBiometricPreferences
@@ -21,6 +24,7 @@ import lk.ac.cmb.ucsc.ugvlecompanion.security.InMemoryBiometricPreferences
 class DiagnosticViewModel(
     private val repository: MoodleDiagnosticRepository,
     private val biometricPreferences: BiometricPreferences = InMemoryBiometricPreferences(),
+    private val notificationPreferences: NotificationPreferences = InMemoryNotificationPreferences(),
     initialBiometricAvailability: BiometricAvailability = BiometricAvailability.UNAVAILABLE
 ) : ViewModel() {
 
@@ -40,6 +44,8 @@ class DiagnosticViewModel(
                 hasToken = initialHasToken,
                 unlocked = initialUnlocked
             ),
+            selectedNotificationSound = notificationPreferences.getSelectedSound(),
+            areDiagnosticAlertsEnabled = notificationPreferences.isAlertsEnabled(),
             report = initialReport(initialHasToken, initialUnlocked)
         )
     )
@@ -47,6 +53,9 @@ class DiagnosticViewModel(
 
     private val _biometricPromptEvents = MutableSharedFlow<BiometricPromptRequest>(extraBufferCapacity = 1)
     val biometricPromptEvents: SharedFlow<BiometricPromptRequest> = _biometricPromptEvents.asSharedFlow()
+
+    private val _notificationEvents = MutableSharedFlow<NotificationEvent>(extraBufferCapacity = 2)
+    val notificationEvents: SharedFlow<NotificationEvent> = _notificationEvents.asSharedFlow()
 
     fun refreshBiometricAvailability(availability: BiometricAvailability) {
         _uiState.update { state ->
@@ -78,6 +87,35 @@ class DiagnosticViewModel(
 
     fun onTogglePasswordVisibility() {
         _uiState.update { it.copy(isPasswordVisible = !it.isPasswordVisible) }
+    }
+
+    fun onSelectNotificationSound(option: NotificationSoundOption) {
+        notificationPreferences.setSelectedSound(option)
+        _uiState.update { it.copy(selectedNotificationSound = option) }
+        _notificationEvents.tryEmit(NotificationEvent.PreviewSound(option))
+    }
+
+    fun onToggleDiagnosticAlerts(enabled: Boolean) {
+        notificationPreferences.setAlertsEnabled(enabled)
+        _uiState.update { it.copy(areDiagnosticAlertsEnabled = enabled) }
+    }
+
+    fun onPreviewCurrentSound() {
+        _notificationEvents.tryEmit(
+            NotificationEvent.PreviewSound(_uiState.value.selectedNotificationSound)
+        )
+    }
+
+    fun onSendTestNotification() {
+        val option = _uiState.value.selectedNotificationSound
+        _notificationEvents.tryEmit(
+            NotificationEvent.DispatchNotification(
+                title = "UGVLE Companion",
+                message = "Test alert using ${option.label}",
+                option = option,
+                isManualTest = true
+            )
+        )
     }
 
     fun onToggleBiometricLock(enabled: Boolean) {
@@ -241,20 +279,20 @@ class DiagnosticViewModel(
                     }
                 }
                 _uiState.update { state ->
-                    val unlocked = true
                     state.copy(
                         isLoading = false,
                         password = "",
-                        isSessionUnlocked = unlocked,
+                        isSessionUnlocked = true,
                         biometricStatusMessage = buildBiometricMessage(
                             availability = state.biometricAvailability,
                             lockEnabled = state.isBiometricLockEnabled,
                             hasToken = finalReport.hasStoredToken,
-                            unlocked = unlocked
+                            unlocked = true
                         ),
                         report = finalReport
                     )
                 }
+                emitDiagnosticAlertIfEnabled(finalReport)
             } finally {
                 _uiState.update { it.copy(isLoading = false, password = "") }
             }
@@ -302,10 +340,29 @@ class DiagnosticViewModel(
                 _uiState.update { state ->
                     state.copy(isLoading = false, report = report)
                 }
+                emitDiagnosticAlertIfEnabled(report)
             } finally {
                 _uiState.update { it.copy(isLoading = false) }
             }
         }
+    }
+
+    private fun emitDiagnosticAlertIfEnabled(report: DiagnosticReport) {
+        val state = _uiState.value
+        if (!state.areDiagnosticAlertsEnabled) return
+        val (title, message) = if (report.coursesState == DiagnosticStageState.SUCCESS) {
+            "UGVLE Diagnostic Passed" to "Retrieved ${report.courses.size} enrolled course(s)"
+        } else {
+            "UGVLE Diagnostic Result" to report.restApiStatusMessage.ifBlank { report.authStatusMessage }
+        }
+        _notificationEvents.tryEmit(
+            NotificationEvent.DispatchNotification(
+                title = title,
+                message = message,
+                option = state.selectedNotificationSound,
+                isManualTest = false
+            )
+        )
     }
 
     fun logout() {
@@ -327,6 +384,8 @@ class DiagnosticViewModel(
                     hasToken = false,
                     unlocked = true
                 ),
+                selectedNotificationSound = state.selectedNotificationSound,
+                areDiagnosticAlertsEnabled = state.areDiagnosticAlertsEnabled,
                 report = clearedReport
             )
         }
@@ -335,6 +394,7 @@ class DiagnosticViewModel(
     class Factory(
         private val repository: MoodleDiagnosticRepository,
         private val biometricPreferences: BiometricPreferences = InMemoryBiometricPreferences(),
+        private val notificationPreferences: NotificationPreferences = InMemoryNotificationPreferences(),
         private val initialBiometricAvailability: BiometricAvailability = BiometricAvailability.UNAVAILABLE
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -343,6 +403,7 @@ class DiagnosticViewModel(
                 return DiagnosticViewModel(
                     repository = repository,
                     biometricPreferences = biometricPreferences,
+                    notificationPreferences = notificationPreferences,
                     initialBiometricAvailability = initialBiometricAvailability
                 ) as T
             }

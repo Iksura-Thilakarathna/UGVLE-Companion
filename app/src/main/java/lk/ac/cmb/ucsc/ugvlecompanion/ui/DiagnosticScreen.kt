@@ -16,12 +16,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +31,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +79,7 @@ import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticReport
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticStageState
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.MoodleEndpoints
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.SiteInfo
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationSoundOption
 import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricAvailability
 import lk.ac.cmb.ucsc.ugvlecompanion.ui.theme.UcscCardBorder
 import lk.ac.cmb.ucsc.ugvlecompanion.ui.theme.UcscVerifiedGreen
@@ -92,7 +95,11 @@ fun DiagnosticScreen(
     onRetryClick: () -> Unit,
     onLogoutClick: () -> Unit,
     onToggleBiometricLock: (Boolean) -> Unit = {},
-    onBiometricVerifyClick: () -> Unit = {}
+    onBiometricVerifyClick: () -> Unit = {},
+    onSelectNotificationSound: (NotificationSoundOption) -> Unit = {},
+    onToggleDiagnosticAlerts: (Boolean) -> Unit = {},
+    onPreviewSoundClick: () -> Unit = {},
+    onTestNotificationClick: () -> Unit = {}
 ) {
     val clipboardManager = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -102,10 +109,13 @@ fun DiagnosticScreen(
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
 
-    fun copyBaseUrl() {
-        clipboardManager.setText(AnnotatedString(MoodleEndpoints.BASE_URL))
-        scope.launch {
-            snackbarHostState.showSnackbar("Copied ${MoodleEndpoints.BASE_URL}")
+    val copyBaseUrl = remember(clipboardManager, snackbarHostState) {
+        {
+            clipboardManager.setText(AnnotatedString(MoodleEndpoints.BASE_URL))
+            scope.launch {
+                snackbarHostState.showSnackbar("Copied ${MoodleEndpoints.BASE_URL}")
+            }
+            Unit
         }
     }
 
@@ -200,46 +210,78 @@ fun DiagnosticScreen(
             )
         }
     ) { innerPadding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(innerPadding),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            EndpointInfoCard(onCopyUrlClick = ::copyBaseUrl)
+            item(key = "endpoint_info", contentType = "endpoint_card") {
+                EndpointInfoCard(onCopyUrlClick = copyBaseUrl)
+            }
 
-            CredentialsCard(
-                uiState = uiState,
-                onUsernameChange = onUsernameChange,
-                onPasswordChange = onPasswordChange,
-                onTogglePasswordVisibility = onTogglePasswordVisibility,
-                onConnectClick = onConnectClick,
-                onRetryClick = onRetryClick,
-                onLogoutClick = onLogoutClick,
-                onToggleBiometricLock = onToggleBiometricLock,
-                onBiometricVerifyClick = onBiometricVerifyClick
-            )
+            item(key = "credentials", contentType = "credentials_card") {
+                CredentialsCard(
+                    uiState = uiState,
+                    onUsernameChange = onUsernameChange,
+                    onPasswordChange = onPasswordChange,
+                    onTogglePasswordVisibility = onTogglePasswordVisibility,
+                    onConnectClick = onConnectClick,
+                    onRetryClick = onRetryClick,
+                    onLogoutClick = onLogoutClick,
+                    onToggleBiometricLock = onToggleBiometricLock,
+                    onBiometricVerifyClick = onBiometricVerifyClick
+                )
+            }
 
-            StatusOverviewCard(uiState = uiState)
+            item(key = "diagnostic_status", contentType = "status_card") {
+                StatusOverviewCard(uiState = uiState)
+            }
+
+            item(key = "notification_sounds", contentType = "sound_card") {
+                NotificationSoundCard(
+                    selectedSound = uiState.selectedNotificationSound,
+                    alertsEnabled = uiState.areDiagnosticAlertsEnabled,
+                    onSelectSound = onSelectNotificationSound,
+                    onToggleAlerts = onToggleDiagnosticAlerts,
+                    onPreviewClick = onPreviewSoundClick,
+                    onTestNotificationClick = onTestNotificationClick
+                )
+            }
 
             if (uiState.report.errorCategory != DiagnosticErrorCategory.NONE ||
                 uiState.report.eLearningCentreChecklist.isNotEmpty()
             ) {
-                DiagnosticReportCard(report = uiState.report)
+                item(key = "failure_report", contentType = "report_card") {
+                    DiagnosticReportCard(report = uiState.report)
+                }
             }
 
             uiState.report.siteInfo?.let { siteInfo ->
-                SiteInformationCard(
-                    siteInfo = siteInfo,
-                    siteInfoFnAvailable = uiState.report.siteInfoFunctionAvailable,
-                    coursesFnAvailable = uiState.report.coursesFunctionAvailable
-                )
+                item(key = "site_info", contentType = "site_info_card") {
+                    SiteInformationCard(
+                        siteInfo = siteInfo,
+                        siteInfoFnAvailable = uiState.report.siteInfoFunctionAvailable,
+                        coursesFnAvailable = uiState.report.coursesFunctionAvailable
+                    )
+                }
             }
 
-            CoursesCard(report = uiState.report)
+            item(key = "courses_header", contentType = "courses_header") {
+                CoursesHeaderCard(report = uiState.report)
+            }
+
+            if (uiState.report.courses.isNotEmpty()) {
+                itemsIndexed(
+                    items = uiState.report.courses,
+                    key = { _, course -> "course_${course.id}" },
+                    contentType = { _, _ -> "course_item" }
+                ) { index, course ->
+                    CourseItemCard(course = course, index = index)
+                }
+            }
         }
     }
 
@@ -267,7 +309,8 @@ fun DiagnosticScreen(
                 "Token Storage: Android Keystore AES-256-GCM",
                 "Active Token Stored: ${if (uiState.report.hasStoredToken) "Yes" else "No"}",
                 "Biometric Hardware: ${uiState.biometricAvailability.summary}",
-                "Biometric Session Lock: ${if (uiState.isBiometricLockEnabled) "Enabled" else "Disabled"}"
+                "Biometric Session Lock: ${if (uiState.isBiometricLockEnabled) "Enabled" else "Disabled"}",
+                "Notification Sound: ${uiState.selectedNotificationSound.label}"
             )
         )
     }
@@ -745,6 +788,116 @@ private fun BiometricSecuritySection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NotificationSoundCard(
+    selectedSound: NotificationSoundOption,
+    alertsEnabled: Boolean,
+    onSelectSound: (NotificationSoundOption) -> Unit,
+    onToggleAlerts: (Boolean) -> Unit,
+    onPreviewClick: () -> Unit,
+    onTestNotificationClick: () -> Unit
+) {
+    SectionCard {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = DiagnosticIcons.Notifications,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Notification Sounds",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Alert chime: ${selectedSound.label}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = alertsEnabled,
+                    onCheckedChange = onToggleAlerts,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                NotificationSoundOption.entries.forEach { option ->
+                    val isSelected = option == selectedSound
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectSound(option) },
+                        label = { Text(option.label, style = MaterialTheme.typography.labelMedium) },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onPreviewClick,
+                    enabled = selectedSound != NotificationSoundOption.SILENT,
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Icon(
+                        imageVector = DiagnosticIcons.VolumeUp,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Preview", style = MaterialTheme.typography.labelLarge)
+                }
+
+                OutlinedButton(
+                    onClick = onTestNotificationClick,
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Icon(
+                        imageVector = DiagnosticIcons.Notifications,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Test Alert", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun StatusOverviewCard(uiState: DiagnosticUiState) {
     val report = uiState.report
@@ -1135,11 +1288,11 @@ private fun SiteInformationCard(
 }
 
 @Composable
-private fun CoursesCard(report: DiagnosticReport) {
+private fun CoursesHeaderCard(report: DiagnosticReport) {
     SectionCard {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1177,29 +1330,24 @@ private fun CoursesCard(report: DiagnosticReport) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else if (report.courses.isNotEmpty()) {
+                        Text(
+                            text = "Retrieved from UGVLE REST API",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
 
-            when {
-                report.coursesState == DiagnosticStageState.IN_PROGRESS -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    }
-                }
-                report.courses.isNotEmpty() -> {
-                    HorizontalDivider(color = Color(0xFFECEEF2))
-                    report.courses.forEachIndexed { index, course ->
-                        if (index > 0) {
-                            HorizontalDivider(color = Color(0xFFECEEF2))
-                        }
-                        CourseRow(course = course)
-                    }
+            if (report.coursesState == DiagnosticStageState.IN_PROGRESS) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
                 }
             }
         }
@@ -1207,36 +1355,38 @@ private fun CoursesCard(report: DiagnosticReport) {
 }
 
 @Composable
-private fun CourseRow(course: CourseSummary) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = course.fullName,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = "${course.shortName} • Course ID: ${course.id}",
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.primary
-        )
-        val details = buildList {
-            course.visible?.let { add(if (it) "Visible" else "Hidden") }
-            course.format?.let { add("Format: $it") }
-            course.progress?.let { add("Progress: ${it.toInt()}%") }
-            course.enrolledUserCount?.let { add("Enrolled: $it") }
-        }
-        if (details.isNotEmpty()) {
+private fun CourseItemCard(course: CourseSummary, index: Int) {
+    SectionCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Text(
-                text = details.joinToString(" • "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "${index + 1}. ${course.fullName}",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold
             )
+            Text(
+                text = "${course.shortName} • Course ID: ${course.id}",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary
+            )
+            val details = buildList {
+                course.visible?.let { add(if (it) "Visible" else "Hidden") }
+                course.format?.let { add("Format: $it") }
+                course.progress?.let { add("Progress: ${it.toInt()}%") }
+                course.enrolledUserCount?.let { add("Enrolled: $it") }
+            }
+            if (details.isNotEmpty()) {
+                Text(
+                    text = details.joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

@@ -1,6 +1,8 @@
 package lk.ac.cmb.ucsc.ugvlecompanion.ui
 
+import androidx.compose.runtime.Immutable
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticReport
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationSoundOption
 import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricAvailability
 
 enum class BiometricPromptRequest(
@@ -25,6 +27,17 @@ enum class BiometricPromptRequest(
     )
 }
 
+sealed interface NotificationEvent {
+    data class PreviewSound(val option: NotificationSoundOption) : NotificationEvent
+    data class DispatchNotification(
+        val title: String,
+        val message: String,
+        val option: NotificationSoundOption,
+        val isManualTest: Boolean
+    ) : NotificationEvent
+}
+
+@Immutable
 data class DiagnosticUiState(
     val username: String = "",
     val password: String = "",
@@ -35,5 +48,7 @@ data class DiagnosticUiState(
     val isBiometricLockEnabled: Boolean = false,
     val isSessionUnlocked: Boolean = true,
     val biometricStatusMessage: String = BiometricAvailability.UNAVAILABLE.summary,
+    val selectedNotificationSound: NotificationSoundOption = NotificationSoundOption.SOFT_CHIME,
+    val areDiagnosticAlertsEnabled: Boolean = true,
     val report: DiagnosticReport = DiagnosticReport()
 )
