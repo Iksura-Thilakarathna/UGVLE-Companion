@@ -20,6 +20,7 @@ import lk.ac.cmb.ucsc.ugvlecompanion.data.network.NetworkCallResult
 import lk.ac.cmb.ucsc.ugvlecompanion.data.network.NetworkMonitor
 import lk.ac.cmb.ucsc.ugvlecompanion.data.repository.MoodleDiagnosticRepository
 import lk.ac.cmb.ucsc.ugvlecompanion.notifications.InMemoryNotificationPreferences
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationDispatcher
 import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationSoundOption
 import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricAvailability
 import lk.ac.cmb.ucsc.ugvlecompanion.security.InMemoryBiometricPreferences
@@ -253,5 +254,38 @@ class DiagnosticViewModelTest {
         // Each sound option has a distinct channelId so Android 8+ updates sounds cleanly
         val distinctChannelIds = NotificationSoundOption.entries.map { it.channelId }.toSet()
         assertEquals(NotificationSoundOption.entries.size, distinctChannelIds.size)
+    }
+
+    @Test
+    fun `diagnostic completion dispatches notification via application dispatcher even without UI collector`() = runTest {
+        val storage = FakeTokenStorage()
+        val notifPrefs = InMemoryNotificationPreferences(
+            initialSound = NotificationSoundOption.SUBTLE_PULSE,
+            initialEnabled = true
+        )
+        val dispatched = mutableListOf<Triple<String, String, NotificationSoundOption>>()
+        val fakeDispatcher = object : NotificationDispatcher {
+            override fun dispatch(title: String, message: String, option: NotificationSoundOption): Boolean {
+                dispatched.add(Triple(title, message, option))
+                return true
+            }
+        }
+        val repo = MoodleDiagnosticRepository(FakeApiClient(), storage, object : NetworkMonitor {
+            override fun isNetworkAvailable() = true
+        })
+        val vm = DiagnosticViewModel(
+            repository = repo,
+            notificationPreferences = notifPrefs,
+            notificationDispatcher = fakeDispatcher
+        )
+
+        vm.onUsernameChanged("2021cs001")
+        vm.onPasswordChanged("pass123")
+        vm.connectToUgvle()
+        advanceUntilIdle()
+
+        assertEquals(1, dispatched.size)
+        assertEquals("UGVLE Diagnostic Passed", dispatched[0].first)
+        assertEquals(NotificationSoundOption.SUBTLE_PULSE, dispatched[0].third)
     }
 }

@@ -202,6 +202,12 @@ object DiagnosticIcons {
         }
     }
 
+    val ArrowUp: ImageVector by lazy {
+        icon("ArrowUp") {
+            strokePath("M12,19 V5 M6,11 L12,5 L18,11")
+        }
+    }
+
     private fun icon(
         name: String,
         block: ImageVector.Builder.() -> Unit
