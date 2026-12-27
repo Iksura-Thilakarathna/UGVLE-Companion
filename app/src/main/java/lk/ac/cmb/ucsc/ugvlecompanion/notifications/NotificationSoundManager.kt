@@ -108,6 +108,27 @@ class InMemoryNotificationPreferences(
     }
 }
 
+interface NotificationDispatcher {
+    fun dispatch(title: String, message: String, option: NotificationSoundOption): Boolean
+}
+
+class AndroidNotificationDispatcher(context: Context) : NotificationDispatcher {
+    private val appContext = context.applicationContext
+
+    override fun dispatch(title: String, message: String, option: NotificationSoundOption): Boolean {
+        return DiagnosticNotificationManager.showDiagnosticNotification(
+            context = appContext,
+            option = option,
+            title = title,
+            message = message
+        )
+    }
+}
+
+object NoOpNotificationDispatcher : NotificationDispatcher {
+    override fun dispatch(title: String, message: String, option: NotificationSoundOption): Boolean = false
+}
+
 object DiagnosticNotificationManager {
 
     private const val NOTIFICATION_ID = 1001
@@ -151,19 +172,21 @@ object DiagnosticNotificationManager {
         } else {
             NotificationManager.IMPORTANCE_DEFAULT
         }
-        val channel = NotificationChannel(
-            option.channelId,
-            "UGVLE Alerts (${option.label})",
-            importance
-        ).apply {
-            description = "Diagnostic completion and UGVLE status alerts"
-            val audioAttrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            setSound(soundUriFor(context, option), audioAttrs)
+        runCatching {
+            val channel = NotificationChannel(
+                option.channelId,
+                "UGVLE Alerts (${option.label})",
+                importance
+            ).apply {
+                description = "Diagnostic completion and UGVLE status alerts"
+                val audioAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                setSound(soundUriFor(context, option), audioAttrs)
+            }
+            manager.createNotificationChannel(channel)
         }
-        manager.createNotificationChannel(channel)
     }
 
     fun showDiagnosticNotification(
@@ -174,6 +197,8 @@ object DiagnosticNotificationManager {
     ): Boolean {
         if (!hasNotificationPermission(context)) return false
         val appContext = context.applicationContext
+        val compatManager = NotificationManagerCompat.from(appContext)
+        if (!compatManager.areNotificationsEnabled()) return false
         ensureChannel(appContext, option)
 
         val builder = NotificationCompat.Builder(appContext, option.channelId)
@@ -215,7 +240,11 @@ object DiagnosticNotificationManager {
             )
             player.setDataSource(appContext, uri)
             player.setOnPreparedListener { mp ->
-                runCatching { mp.start() }
+                if (previewPlayer === mp) {
+                    runCatching { mp.start() }.onFailure { releaseIfSame(mp) }
+                } else {
+                    runCatching { mp.release() }
+                }
             }
             player.setOnCompletionListener { mp ->
                 releaseIfSame(mp)

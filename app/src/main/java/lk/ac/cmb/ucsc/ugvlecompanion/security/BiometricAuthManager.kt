@@ -5,6 +5,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 
 enum class BiometricAvailability(val summary: String) {
     AVAILABLE("Fingerprint / Biometric ready"),
@@ -71,6 +72,14 @@ object BiometricAuthManager {
         onError: (String) -> Unit,
         onCancelled: () -> Unit
     ) {
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            activity.isFinishing ||
+            activity.isDestroyed
+        ) {
+            onCancelled()
+            return
+        }
+
         val executor = ContextCompat.getMainExecutor(activity)
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -113,6 +122,15 @@ object BiometricAuthManager {
             .setAllowedAuthenticators(ALLOWED_AUTHENTICATORS)
             .build()
 
-        BiometricPrompt(activity, executor, callback).authenticate(promptInfo)
+        try {
+            BiometricPrompt(activity, executor, callback).authenticate(promptInfo)
+        } catch (_: IllegalStateException) {
+            onCancelled()
+        } catch (e: Exception) {
+            val safeMessage = SensitiveDataSanitizer
+                .sanitizeMessage(e.message)
+                .ifEmpty { "Unable to start biometric prompt." }
+            onError(safeMessage)
+        }
     }
 }

@@ -40,6 +40,16 @@ class KeystoreTokenStorage(
             clear()
             return
         }
+        try {
+            encryptAndPersist(token)
+        } catch (_: Exception) {
+            // Recover cleanly if a previous Keystore key was invalidated in the background.
+            clear()
+            runCatching { encryptAndPersist(token) }
+        }
+    }
+
+    private fun encryptAndPersist(token: String) {
         val secretKey = getOrCreateSecretKey()
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey)

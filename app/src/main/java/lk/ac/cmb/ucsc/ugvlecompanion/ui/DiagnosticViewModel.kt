@@ -15,6 +15,8 @@ import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticReport
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticStageState
 import lk.ac.cmb.ucsc.ugvlecompanion.data.repository.MoodleDiagnosticRepository
 import lk.ac.cmb.ucsc.ugvlecompanion.notifications.InMemoryNotificationPreferences
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NoOpNotificationDispatcher
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationDispatcher
 import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationPreferences
 import lk.ac.cmb.ucsc.ugvlecompanion.notifications.NotificationSoundOption
 import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricAvailability
@@ -25,6 +27,7 @@ class DiagnosticViewModel(
     private val repository: MoodleDiagnosticRepository,
     private val biometricPreferences: BiometricPreferences = InMemoryBiometricPreferences(),
     private val notificationPreferences: NotificationPreferences = InMemoryNotificationPreferences(),
+    private val notificationDispatcher: NotificationDispatcher = NoOpNotificationDispatcher,
     initialBiometricAvailability: BiometricAvailability = BiometricAvailability.UNAVAILABLE
 ) : ViewModel() {
 
@@ -355,13 +358,11 @@ class DiagnosticViewModel(
         } else {
             "UGVLE Diagnostic Result" to report.restApiStatusMessage.ifBlank { report.authStatusMessage }
         }
-        _notificationEvents.tryEmit(
-            NotificationEvent.DispatchNotification(
-                title = title,
-                message = message,
-                option = state.selectedNotificationSound,
-                isManualTest = false
-            )
+        // Dispatch directly via applicationContext so backgrounded runs post alerts without needing a resumed Activity.
+        notificationDispatcher.dispatch(
+            title = title,
+            message = message,
+            option = state.selectedNotificationSound
         )
     }
 
@@ -395,6 +396,7 @@ class DiagnosticViewModel(
         private val repository: MoodleDiagnosticRepository,
         private val biometricPreferences: BiometricPreferences = InMemoryBiometricPreferences(),
         private val notificationPreferences: NotificationPreferences = InMemoryNotificationPreferences(),
+        private val notificationDispatcher: NotificationDispatcher = NoOpNotificationDispatcher,
         private val initialBiometricAvailability: BiometricAvailability = BiometricAvailability.UNAVAILABLE
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -404,6 +406,7 @@ class DiagnosticViewModel(
                     repository = repository,
                     biometricPreferences = biometricPreferences,
                     notificationPreferences = notificationPreferences,
+                    notificationDispatcher = notificationDispatcher,
                     initialBiometricAvailability = initialBiometricAvailability
                 ) as T
             }

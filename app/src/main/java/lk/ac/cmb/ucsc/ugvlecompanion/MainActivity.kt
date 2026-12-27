@@ -9,12 +9,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import lk.ac.cmb.ucsc.ugvlecompanion.data.network.AndroidNetworkMonitor
 import lk.ac.cmb.ucsc.ugvlecompanion.data.network.MoodleDiagnosticApiClient
 import lk.ac.cmb.ucsc.ugvlecompanion.data.repository.MoodleDiagnosticRepository
+import lk.ac.cmb.ucsc.ugvlecompanion.notifications.AndroidNotificationDispatcher
 import lk.ac.cmb.ucsc.ugvlecompanion.notifications.DiagnosticNotificationManager
 import lk.ac.cmb.ucsc.ugvlecompanion.notifications.SharedPreferencesNotificationPreferences
 import lk.ac.cmb.ucsc.ugvlecompanion.security.BiometricAuthManager
@@ -41,6 +45,10 @@ class MainActivity : FragmentActivity() {
 
     private val notificationPreferences by lazy {
         SharedPreferencesNotificationPreferences(applicationContext)
+    }
+
+    private val notificationDispatcher by lazy {
+        AndroidNotificationDispatcher(applicationContext)
     }
 
     private var pendingNotificationEvent: NotificationEvent.DispatchNotification? = null
@@ -72,65 +80,75 @@ class MainActivity : FragmentActivity() {
                         repository = repository,
                         biometricPreferences = biometricPreferences,
                         notificationPreferences = notificationPreferences,
+                        notificationDispatcher = notificationDispatcher,
                         initialBiometricAvailability = initialBiometricAvailability
                     )
                 )
                 val uiState by vm.uiState.collectAsStateWithLifecycle()
+                val lifecycleOwner = LocalLifecycleOwner.current
 
-                LaunchedEffect(vm) {
-                    vm.refreshBiometricAvailability(
-                        BiometricAuthManager.checkAvailability(applicationContext)
-                    )
-                    launch {
-                        vm.biometricPromptEvents.collect { request ->
-                            BiometricAuthManager.authenticate(
-                                activity = this@MainActivity,
-                                title = request.title,
-                                subtitle = request.subtitle,
-                                onSuccess = {
-                                    vm.onBiometricPromptResult(request, succeeded = true)
-                                },
-                                onError = { message ->
-                                    vm.onBiometricPromptResult(
-                                        request = request,
-                                        succeeded = false,
-                                        errorMessage = message
-                                    )
-                                },
-                                onCancelled = {
-                                    vm.onBiometricPromptResult(
-                                        request = request,
-                                        succeeded = false,
-                                        errorMessage = "Biometric prompt cancelled"
-                                    )
-                                }
-                            )
+                // Only trigger Activity-bound prompts/launchers while RESUMED so backgrounded runs never crash.
+                LaunchedEffect(vm, lifecycleOwner) {
+                    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        vm.refreshBiometricAvailability(
+                            BiometricAuthManager.checkAvailability(applicationContext)
+                        )
+                        launch {
+                            vm.biometricPromptEvents.collect { request ->
+                                BiometricAuthManager.authenticate(
+                                    activity = this@MainActivity,
+                                    title = request.title,
+                                    subtitle = request.subtitle,
+                                    onSuccess = {
+                                        vm.onBiometricPromptResult(request, succeeded = true)
+                                    },
+                                    onError = { message ->
+                                        vm.onBiometricPromptResult(
+                                            request = request,
+                                            succeeded = false,
+                                            errorMessage = message
+                                        )
+                                    },
+                                    onCancelled = {
+                                        vm.onBiometricPromptResult(
+                                            request = request,
+                                            succeeded = false,
+                                            errorMessage = "Biometric prompt cancelled"
+                                        )
+                                    }
+                                )
+                            }
                         }
-                    }
-                    launch {
-                        vm.notificationEvents.collect { event ->
-                            when (event) {
-                                is NotificationEvent.PreviewSound -> {
-                                    DiagnosticNotificationManager.previewSound(
-                                        context = applicationContext,
-                                        option = event.option
-                                    )
-                                }
-                                is NotificationEvent.DispatchNotification -> {
-                                    if (DiagnosticNotificationManager.hasNotificationPermission(applicationContext)) {
-                                        DiagnosticNotificationManager.showDiagnosticNotification(
+                        launch {
+                            vm.notificationEvents.collect { event ->
+                                when (event) {
+                                    is NotificationEvent.PreviewSound -> {
+                                        DiagnosticNotificationManager.previewSound(
                                             context = applicationContext,
-                                            option = event.option,
-                                            title = event.title,
-                                            message = event.message
+                                            option = event.option
                                         )
-                                    } else if (event.isManualTest &&
-                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                                    ) {
-                                        pendingNotificationEvent = event
-                                        notificationPermissionLauncher.launch(
-                                            Manifest.permission.POST_NOTIFICATIONS
-                                        )
+                                    }
+                                    is NotificationEvent.DispatchNotification -> {
+                                        if (DiagnosticNotificationManager.hasNotificationPermission(applicationContext)) {
+                                            DiagnosticNotificationManager.showDiagnosticNotification(
+                                                context = applicationContext,
+                                                option = event.option,
+                                                title = event.title,
+                                                message = event.message
+                                            )
+                                        } else if (event.isManualTest &&
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                                        ) {
+                                            pendingNotificationEvent = event
+                                            runCatching {
+                                                notificationPermissionLauncher.launch(
+                                                    Manifest.permission.POST_NOTIFICATIONS
+                                                )
+                                            }.onFailure {
+                                                pendingNotificationEvent = null
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -155,6 +173,11 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStop() {
+        DiagnosticNotificationManager.releasePreviewPlayer()
+        super.onStop()
     }
 
     override fun onDestroy() {

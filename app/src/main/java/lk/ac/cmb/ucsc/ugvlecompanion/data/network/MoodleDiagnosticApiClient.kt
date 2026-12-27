@@ -1,20 +1,27 @@
 package lk.ac.cmb.ucsc.ugvlecompanion.data.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.CourseSummary
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.DiagnosticErrorCategory
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.MoodleEndpoints
 import lk.ac.cmb.ucsc.ugvlecompanion.data.model.SiteInfo
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 sealed interface NetworkCallResult<out T> {
     data class Success<T>(val data: T, val httpStatusCode: Int) : NetworkCallResult<T>
@@ -171,10 +178,12 @@ class MoodleDiagnosticApiClient internal constructor(
         mapper: (Int, String) -> NetworkCallResult<T>
     ): NetworkCallResult<T> = withContext(Dispatchers.IO) {
         try {
-            httpClient.newCall(request).execute().use { response ->
+            executeCancellable(httpClient.newCall(request)).use { response ->
                 val bodyString = response.body?.string().orEmpty()
                 mapper(response.code, bodyString)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: UnknownHostException) {
             NetworkCallResult.Failure(
                 category = DiagnosticErrorCategory.NETWORK_UNAVAILABLE,
@@ -206,6 +215,7 @@ class MoodleDiagnosticApiClient internal constructor(
                 sanitizedDetail = "A network I/O error occurred while communicating with UGVLE."
             )
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             val safeDetail = lk.ac.cmb.ucsc.ugvlecompanion.security.SensitiveDataSanitizer
                 .sanitizeMessage(e.message, secretsToRedact)
                 .ifEmpty { "Unexpected client error" }
@@ -216,6 +226,28 @@ class MoodleDiagnosticApiClient internal constructor(
             )
         }
     }
+
+    private suspend fun executeCancellable(call: Call): Response =
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation {
+                runCatching { call.cancel() }
+            }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (continuation.isActive) {
+                        continuation.resume(response)
+                    } else {
+                        runCatching { response.close() }
+                    }
+                }
+            })
+        }
 
     private fun isAllowedUrl(url: String): Boolean {
         return !requireHttps || url.startsWith("https://", ignoreCase = true)
